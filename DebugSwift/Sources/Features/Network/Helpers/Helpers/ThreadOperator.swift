@@ -12,8 +12,6 @@ final class ThreadOperator: NSObject {
     private let thread: Thread
     private let modes: [RunLoop.Mode]
 
-    private var operation: (() -> Void)?
-
     override init() {
         self.thread = Thread.current
 
@@ -27,18 +25,25 @@ final class ThreadOperator: NSObject {
     }
 
     func execute(_ operation: @escaping () -> Void) {
-        self.operation = operation
-        perform(
-            #selector(operate),
+        let callback = Callback(operation)
+        callback.perform(
+            #selector(Callback.invoke),
             on: thread,
             with: nil,
-            waitUntilDone: true,
+            waitUntilDone: false,
             modes: modes.map(\.rawValue)
         )
-        self.operation = nil
     }
 
-    @objc private func operate() {
-        operation?()
+    private final class Callback: NSObject {
+        let operation: () -> Void
+
+        init(_ operation: @escaping () -> Void) {
+            self.operation = operation
+        }
+
+        @objc func invoke() {
+            operation()
+        }
     }
 }

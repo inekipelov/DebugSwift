@@ -93,6 +93,8 @@ public final class CustomHTTPProtocol: URLProtocol, @unchecked Sendable {
     private let reportQueue = DispatchQueue(label: "com.debugswift.http-protocol.report")
     private var didReport = false
 
+    // Only read or written on the original loading thread.
+    private var stopped = false
     private var threadOperator: ThreadOperator?
     
     // Store reference to original delegate for forwarding
@@ -420,7 +422,7 @@ public final class CustomHTTPProtocol: URLProtocol, @unchecked Sendable {
     }
 
     public override func stopLoading() {
-        dataTask?.cancel()
+        stopped = true
 
         if let task = dataTask {
             task.cancel()
@@ -568,7 +570,7 @@ extension CustomHTTPProtocol: URLSessionDataDelegate {
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
         threadOperator?.execute { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return completionHandler(nil) }
             Debug.print(#function)
 
             self.client?.urlProtocol(self, wasRedirectedTo: request, redirectResponse: response)
@@ -584,7 +586,7 @@ extension CustomHTTPProtocol: URLSessionDataDelegate {
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
         threadOperator?.execute { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return completionHandler(.cancel) }
             Debug.print(#function)
 
             if let response = response as? HTTPURLResponse, let request = dataTask.originalRequest {
@@ -611,7 +613,7 @@ extension CustomHTTPProtocol: URLSessionDataDelegate {
 
     public func urlSession(_: URLSession, dataTask _: URLSessionDataTask, didReceive data: Data) {
         threadOperator?.execute { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             Debug.print(#function)
             
             if self.matchedRewriteRule != nil {
@@ -699,7 +701,7 @@ extension CustomHTTPProtocol: URLSessionDataDelegate {
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         threadOperator?.execute { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             if let error {
                 self.error = error
                 if self.canRetry(error: error as NSError), let request = task.originalRequest {
@@ -754,7 +756,7 @@ extension CustomHTTPProtocol: URLSessionTaskDelegate {
         totalBytesExpectedToSend: Int64
     ) {
         threadOperator?.execute { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             Debug.print(#function)
 
             DebugSwift.Network.shared.delegate?.urlSession(
@@ -776,7 +778,7 @@ extension CustomHTTPProtocol: URLSessionTaskDelegate {
         completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
         threadOperator?.execute { [weak self] in
-            guard let self else {
+            guard let self, !self.stopped else {
                 completionHandler(.performDefaultHandling, nil)
                 return
             }
@@ -806,7 +808,7 @@ extension CustomHTTPProtocol: URLSessionTaskDelegate {
         completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
         threadOperator?.execute { [weak self] in
-            guard let self else {
+            guard let self, !self.stopped else {
                 completionHandler(.performDefaultHandling, nil)
                 return
             }
@@ -836,7 +838,7 @@ extension CustomHTTPProtocol: URLSessionTaskDelegate {
         completionHandler: @escaping @Sendable (URLSession.DelayedRequestDisposition, URLRequest?) -> Void
     ) {
         threadOperator?.execute { [weak self] in
-            guard let self else {
+            guard let self, !self.stopped else {
                 completionHandler(.continueLoading, nil)
                 return
             }
@@ -858,7 +860,7 @@ extension CustomHTTPProtocol: URLSessionTaskDelegate {
         taskIsWaitingForConnectivity task: URLSessionTask
     ) {
         threadOperator?.execute { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             
             Debug.print(#function)
             
